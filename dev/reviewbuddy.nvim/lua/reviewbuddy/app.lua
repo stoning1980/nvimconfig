@@ -26,17 +26,6 @@ local function run_json(command, callback)
   end)
 end
 
----@param path string|nil
----@param root string
----@return boolean
-local function belongs_to_repo(path, root)
-  if type(path) ~= "string" then
-    return false
-  end
-  root = root:gsub("/+$", "")
-  return path == root or vim.startswith(path, root .. "/")
-end
-
 ---@param terminal table
 ---@return string|nil
 local function foreground_agent(terminal)
@@ -64,9 +53,9 @@ end
 ---@param terminals table[]
 ---@param current_address string
 ---@param space_id string
----@param repo_root string
+---@param _repo_root string|nil
 ---@return table[]
-function M.targets(terminals, current_address, space_id, repo_root)
+function M.targets(terminals, current_address, space_id, _repo_root)
   local result = {}
   for _, terminal in ipairs(terminals) do
     local labels = terminal.labels or {}
@@ -78,7 +67,6 @@ function M.targets(terminals, current_address, space_id, repo_root)
       and terminal.state == "live"
       and (status or fallback_agent)
       and labels["herdr.space"] == space_id
-      and belongs_to_repo(foreground.cwd or terminal.cwd, repo_root)
     then
       local agent = json_value(terminal.agent)
       if not status or not agent or agent == "bash" then
@@ -92,6 +80,7 @@ function M.targets(terminals, current_address, space_id, repo_root)
         space_id = space_id,
         terminal_created_ms = terminal.created_ms,
         foreground_pid = foreground.pid,
+        cwd = json_value(foreground.cwd) or json_value(terminal.cwd),
         source = terminal,
       }
     end
@@ -192,7 +181,7 @@ function M.revalidate(repo_root, target, callback)
         return
       end
     end
-    callback(nil, "Herdr app target is no longer in this repository and space")
+    callback(nil, "Herdr app target is no longer in Neovim's space")
   end)
 end
 
@@ -200,7 +189,11 @@ end
 ---@param items table[]
 ---@param callback fun(ok: boolean, err: string|nil)
 function M.send_queue(target, items, callback)
-  local prompt = client.queue_prompt(items)
+  local target_cwd = target.cwd
+  if not target_cwd and target.source then
+    target_cwd = json_value((target.source.foreground or {}).cwd) or json_value(target.source.cwd)
+  end
+  local prompt = client.queue_prompt(items, { target_cwd = target_cwd })
   vim.system({ "hc", "send", "--json", target.id, prompt }, { text = true }, function(result)
     vim.schedule(function()
       if result.code == 0 then

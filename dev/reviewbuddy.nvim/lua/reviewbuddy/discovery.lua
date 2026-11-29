@@ -1,29 +1,16 @@
 local M = {}
 
----@param path string|nil
----@param root string
----@return boolean
-local function belongs_to_repo(path, root)
-  if type(path) ~= "string" then
-    return false
-  end
-  root = root:gsub("/+$", "")
-  return path == root or vim.startswith(path, root .. "/")
-end
-
 ---@param snapshot table
----@param repo_root string
+---@param _repo_root string|nil
 ---@param workspace_id string|nil
 ---@return table[]
-function M.match_agents(snapshot, repo_root, workspace_id)
+function M.match_agents(snapshot, _repo_root, workspace_id)
   local result = snapshot.result or snapshot
   result = result.snapshot or result
   local matches = {}
   for _, agent in ipairs(result.agents or {}) do
     local same_workspace = not workspace_id or agent.workspace_id == workspace_id
-    if
-      same_workspace and (belongs_to_repo(agent.foreground_cwd, repo_root) or belongs_to_repo(agent.cwd, repo_root))
-    then
+    if same_workspace then
       matches[#matches + 1] = agent
     end
   end

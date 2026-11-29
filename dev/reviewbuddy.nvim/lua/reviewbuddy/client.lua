@@ -1,13 +1,35 @@
+local context = require("reviewbuddy.context")
+
 local M = {}
 
 ---@param selection table
+---@param opts? { target_cwd?: string }
 ---@return string
-local function location(selection)
-  local value = selection.path .. ":" .. selection.start_line
-  if selection.end_line and selection.end_line ~= selection.start_line then
-    value = value .. "-" .. selection.end_line
+local function file_path(selection, opts)
+  local full_path
+  if selection.absolute_path and selection.absolute_path ~= "" then
+    full_path = selection.absolute_path
+  elseif selection.path and vim.startswith(selection.path, "/") then
+    full_path = selection.path
+  elseif selection.repo_root and selection.repo_root ~= "" and selection.path and selection.path ~= "" then
+    full_path = selection.repo_root:gsub("/+$", "") .. "/" .. selection.path
+  else
+    full_path = selection.path or ""
   end
-  return value
+
+  local target_cwd = opts and opts.target_cwd
+  if
+    type(target_cwd) == "string"
+    and target_cwd ~= ""
+    and target_cwd:gsub("/+$", "") ~= ""
+    and vim.startswith(full_path, "/")
+  then
+    local rel = context.relative_path(full_path, target_cwd)
+    if rel and rel ~= "." then
+      return rel
+    end
+  end
+  return full_path
 end
 
 ---@param selection table
@@ -17,6 +39,13 @@ local function line_range(selection)
     return selection.start_line .. "-" .. selection.end_line
   end
   return tostring(selection.start_line)
+end
+
+---@param selection table
+---@param opts? { target_cwd?: string }
+---@return string
+local function location(selection, opts)
+  return file_path(selection, opts) .. ":" .. line_range(selection)
 end
 
 ---@param text string
@@ -30,14 +59,21 @@ local function markdown_fence(text)
 end
 
 ---@param selection table
----@param comment string
 ---@return string
-local function project_review_prompt(selection, comment)
+local function fence_language(selection)
+  local filetype = selection.filetype or "unknown"
+  return filetype ~= "unknown" and filetype:match("^[%w_+%-]+$") and filetype or ""
+end
+
+---@param selection table
+---@param comment string
+---@param opts? { target_cwd?: string }
+---@return string
+local function project_review_prompt(selection, comment, opts)
   local text = selection.text or ""
   local fence = markdown_fence(text)
-  local filetype = selection.filetype or "unknown"
-  local language = filetype ~= "unknown" and filetype:match("^[%w_+%-]+$") and filetype or ""
-  local path = selection.project_relative_path or selection.absolute_path
+  local language = fence_language(selection)
+  local path = file_path(selection, opts)
   local parts = {
     "Code context from Neovim",
     selection.selection_kind == "file" and ("File: " .. path) or ("File: " .. path .. ":" .. line_range(selection)),
@@ -81,27 +117,32 @@ end
 
 ---@param selection table
 ---@param comment string
+---@param opts? { target_cwd?: string }
 ---@return string
-local function changed_review_prompt(selection, comment)
+local function changed_review_prompt(selection, comment, opts)
   local change = selection.change
+  local text = selection.text or ""
+  local fence = markdown_fence(text)
+  local language = fence_language(selection)
   local parts = {
     "Review comment from Neovim",
-    "Repository location: " .. location(selection),
+    "File: " .. location(selection, opts),
     "Branch: " .. (selection.branch or "unknown"),
     "Revision: " .. (selection.revision or "unknown"),
     "",
     "Selected current code:",
-    "```",
-    selection.text or "",
-    "```",
+    fence .. language,
+    text,
+    fence,
     "",
     "Relevant before/current change:",
   }
   if change.patch then
+    local patch_fence = markdown_fence(change.patch)
     vim.list_extend(parts, {
-      "```diff",
+      patch_fence .. "diff",
       change.patch,
-      "```",
+      patch_fence,
     })
   else
     parts[#parts + 1] = change.note or "No changed hunk overlaps the selected current lines."
@@ -116,27 +157,31 @@ end
 
 ---@param selection table
 ---@param comment string
+---@param opts? { target_cwd?: string }
 ---@return string
-function M.review_prompt(selection, comment)
+function M.review_prompt(selection, comment, opts)
   if selection.change then
-    return changed_review_prompt(selection, comment)
+    return changed_review_prompt(selection, comment, opts)
   end
   if selection.context_kind == "project" then
-    return project_review_prompt(selection, comment)
+    return project_review_prompt(selection, comment, opts)
   end
   if selection.context_kind == "image" then
     return image_review_prompt(selection, comment)
   end
+  local text = selection.text or ""
+  local fence = markdown_fence(text)
+  local language = fence_language(selection)
   return table.concat({
     "Review comment from Neovim",
-    "Repository location: " .. location(selection),
+    "File: " .. location(selection, opts),
     "Branch: " .. (selection.branch or "unknown"),
     "Revision: " .. (selection.revision or "unknown"),
     "",
     "Selected code:",
-    "```",
-    selection.text or "",
-    "```",
+    fence .. language,
+    text,
+    fence,
     "",
     "Comment:",
     comment,
@@ -144,13 +189,14 @@ function M.review_prompt(selection, comment)
 end
 
 ---@param items table[]
+---@param opts? { target_cwd?: string }
 ---@return string
-function M.queue_prompt(items)
+function M.queue_prompt(items, opts)
   local parts = { string.format("Queued review comments from Neovim (%d)", #items) }
   for index, item in ipairs(items) do
     parts[#parts + 1] = ""
     parts[#parts + 1] = "## Review " .. index
-    parts[#parts + 1] = M.review_prompt(item.selection, item.comment)
+    parts[#parts + 1] = M.review_prompt(item.selection, item.comment, opts)
   end
   return table.concat(parts, "\n")
 end
@@ -181,14 +227,14 @@ end
 ---@param comment string
 ---@param callback fun(ok: boolean, err: string|nil)
 function M.send_review(agent, selection, comment, callback)
-  send_prompt(agent, M.review_prompt(selection, comment), callback)
+  send_prompt(agent, M.review_prompt(selection, comment, { target_cwd = agent.foreground_cwd or agent.cwd }), callback)
 end
 
 ---@param agent table
 ---@param items table[]
 ---@param callback fun(ok: boolean, err: string|nil)
 function M.send_queue(agent, items, callback)
-  send_prompt(agent, M.queue_prompt(items), callback)
+  send_prompt(agent, M.queue_prompt(items, { target_cwd = agent.foreground_cwd or agent.cwd }), callback)
 end
 
 return M

@@ -128,7 +128,8 @@ function M.capture(visual)
     notify("current buffer is not a file", vim.log.levels.WARN)
     return nil
   end
-  local path = vim.api.nvim_buf_get_name(buf)
+  local name = vim.fn.bufname(buf)
+  local path = name ~= "" and vim.fn.fnamemodify(name, ":p") or vim.api.nvim_buf_get_name(buf)
   if path == "" then
     notify("current buffer has no file path", vim.log.levels.WARN)
     return nil
@@ -155,7 +156,7 @@ local function submit_queue(repo_root)
       return
     end
     if #available == 0 then
-      notify("no review session is available for this repository and current host workspace", vim.log.levels.WARN)
+      notify("no review session is available in the current host workspace", vim.log.levels.WARN)
       return
     end
 
@@ -223,9 +224,8 @@ function M.comment_image(image)
   comment({
     context_kind = "image",
     selection_kind = "image",
-    -- Device screenshots are host-workspace context, not source-project
-    -- context. Filesystem root keeps cwd filtering while allowing any project
-    -- in the active Herdr/cmux workspace.
+    -- Keep device screenshots in their own workspace-wide queue instead of
+    -- mixing them with a source-project or Diffview queue.
     repo_root = "/",
     project_root = config.options.project_root,
     path = path,
@@ -292,7 +292,7 @@ function M.setup(opts)
     { desc = "Choose a session and submit queued review comments" }
   )
   vim.api.nvim_create_user_command("ReviewPick", M.pick, { desc = "Explain review session selection timing" })
-  vim.api.nvim_create_user_command("ReviewRefresh", M.refresh, { desc = "Refresh review sessions for this repository" })
+  vim.api.nvim_create_user_command("ReviewRefresh", M.refresh, { desc = "Refresh review sessions in this workspace" })
   vim.api.nvim_create_user_command("ReviewStatus", M.status, { desc = "Show review queue and session status" })
 
   -- Compatibility aliases for the original Herdr-only commands.
@@ -308,7 +308,7 @@ function M.setup(opts)
     { desc = "Choose a session and submit queued review comments" }
   )
   vim.api.nvim_create_user_command("HerdrPick", M.pick, { desc = "Explain review session selection timing" })
-  vim.api.nvim_create_user_command("HerdrRefresh", M.refresh, { desc = "Refresh review sessions for this repository" })
+  vim.api.nvim_create_user_command("HerdrRefresh", M.refresh, { desc = "Refresh review sessions in this workspace" })
   vim.api.nvim_create_user_command("HerdrStatus", M.status, { desc = "Show review queue and session status" })
 end
 

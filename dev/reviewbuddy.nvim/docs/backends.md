@@ -1,9 +1,9 @@
 # Review backend extension guide
 
 `reviewbuddy.nvim` sends queued review comments only to an agent that shares
-Neovim's current host, host workspace or space, and review scope. The scope is
-the immutable launch project for ordinary buffers and the Git root for
-Diffview. Backends are internal plugin modules, not a public `setup()` API.
+Neovim's current host and host workspace or space, regardless of the agent's
+working directory or Git repository. Backends are internal plugin modules, not
+a public `setup()` API.
 
 ## Backend contract
 
@@ -15,8 +15,8 @@ Add one module under `lua/reviewbuddy/backends/` that returns:
 | `target_ids` | Target `backend` values owned by this adapter. Values must be unique across adapters. |
 | `host_error` | Error returned when a queued target no longer belongs to the active host. |
 | `detect()` | Return true only when Neovim has inherited this host's caller identity. |
-| `discover(repo_root, callback)` | Return normalized targets from Neovim's current workspace or space and directory scope only. The parameter name is retained for compatibility. |
-| `revalidate(repo_root, target, callback)` | Rediscover or query fresh state and reject stale workspace, scope, session, or process identity. |
+| `discover(repo_root, callback)` | Return normalized targets from Neovim's current workspace or space only. The parameter name is retained for compatibility. |
+| `revalidate(repo_root, target, callback)` | Rediscover or query fresh state and reject stale workspace, session, or process identity. |
 | `send_queue(target, items, callback)` | Deliver the queue to the exact revalidated target. |
 | `label(target)` | Return the picker label for a normalized target. |
 
@@ -54,20 +54,18 @@ Every backend must preserve all of these:
    globally running client.
 2. Discovery starts from Neovim's caller identity and returns targets only from
    that host's same workspace or space.
-3. Every target also matches the active directory scope by live foreground
-   working directory when the host exposes one.
-4. Discovery excludes Neovim itself and ambiguous or background agent
+3. Discovery excludes Neovim itself and ambiguous or background agent
    processes.
-5. Revalidation runs after selection and before delivery. It verifies the host,
-   workspace or space, directory scope, target, and agent/session/process identity.
-6. Delivery addresses only the revalidated target. It never falls back to a
+4. Revalidation runs after selection and before delivery. It verifies the host,
+   workspace or space, target, and agent/session/process identity.
+5. Delivery addresses only the revalidated target. It never falls back to a
    focused or global destination.
-7. Multi-request transports revalidate between continuation requests.
-8. Any discovery, validation, or delivery failure keeps the queue.
+6. Multi-request transports revalidate between continuation requests.
+7. Any discovery, validation, or delivery failure keeps the queue.
 
 The registry in `lua/reviewbuddy/backends/init.lua` enforces active-host ownership
 before calling an adapter's `revalidate()`. The adapter remains responsible for
-workspace, directory-scope, and target identity checks.
+workspace and target identity checks.
 
 ## Adding a client
 

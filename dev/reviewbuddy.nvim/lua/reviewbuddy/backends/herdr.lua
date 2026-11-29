@@ -81,6 +81,7 @@ function M.targets(agents, process_identities)
         workspace_id = agent.workspace_id,
         session_id = session_id,
         identity = identity,
+        cwd = agent.foreground_cwd or agent.cwd,
         source = agent,
       }
     end
@@ -170,7 +171,7 @@ function M.revalidate(repo_root, target, callback)
         return
       end
     end
-    callback(nil, "Herdr target is no longer in this repository and workspace")
+    callback(nil, "Herdr target is no longer in Neovim's workspace")
   end)
 end
 

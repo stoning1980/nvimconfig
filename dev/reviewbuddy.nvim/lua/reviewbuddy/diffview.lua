@@ -253,9 +253,33 @@ function M.snapshot(view, winid, selection, metadata)
     change.note = "No changed hunk overlaps the selected current lines."
   end
 
+  local absolute_path
+  if target_file.bufnr and vim.api.nvim_buf_is_valid(target_file.bufnr) and vim.bo[target_file.bufnr].buftype == "" then
+    local buf_name = vim.fn.bufname(target_file.bufnr)
+    if buf_name ~= "" and not buf_name:match("^%a[%w+.-]*://") then
+      absolute_path = vim.fn.fnamemodify(buf_name, ":p")
+    end
+  end
+  if not absolute_path then
+    if target_file.path and vim.startswith(target_file.path, "/") then
+      absolute_path = target_file.path
+    elseif target_file.path and target_file.path ~= "" then
+      absolute_path = root:gsub("/+$", "") .. "/" .. target_file.path
+    elseif target_file.absolute_path and target_file.absolute_path ~= "" then
+      absolute_path = vim.fn.fnamemodify(target_file.absolute_path, ":p")
+    end
+  end
+  local filetype
+  if target_file.bufnr and vim.api.nvim_buf_is_valid(target_file.bufnr) then
+    local ft = vim.bo[target_file.bufnr].filetype
+    filetype = ft ~= "" and ft or nil
+  end
+
   return {
     repo_root = root,
     path = target_file.path,
+    absolute_path = absolute_path,
+    filetype = filetype,
     start_line = selection.start_line,
     start_col = selection.start_col,
     end_line = selection.end_line,

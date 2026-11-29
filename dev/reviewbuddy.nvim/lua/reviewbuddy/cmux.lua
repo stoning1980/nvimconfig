@@ -10,20 +10,6 @@ local supported_agents = {
 
 local CMUX_PASTE_CHUNK_BYTES = 1400
 
----@param path string|nil
----@param root string|nil
----@return boolean
-local function belongs_to_repo(path, root)
-  if not root then
-    return true
-  end
-  if type(path) ~= "string" then
-    return false
-  end
-  root = root:gsub("/+$", "")
-  return path == root or vim.startswith(path, root .. "/")
-end
-
 ---@param text string
 ---@return string[]
 local function paste_chunks(text)
@@ -170,12 +156,7 @@ function M.terminal_targets(tree, workspace, processes, repo_root)
       if candidate.id == workspace.id then
         for _, pane in ipairs(candidate.panes or {}) do
           for _, surface in ipairs(pane.surfaces or {}) do
-            if
-              surface.type == "terminal"
-              and surface.ref ~= caller_surface
-              and agents[surface.ref]
-              and belongs_to_repo(agents[surface.ref].cwd, repo_root)
-            then
+            if surface.type == "terminal" and surface.ref ~= caller_surface and agents[surface.ref] then
               local identity = agents[surface.ref]
               targets[#targets + 1] = {
                 backend = "cmux_terminal",
@@ -249,7 +230,7 @@ function M.targets(payload, workspace, workspace_id, repo_root)
       and session.active_for_surface
       and session.surface_id
       and session.session_id
-      and belongs_to_repo(cwd, repo_root)
+      and (not workspace_id or not session.workspace_id or session.workspace_id == workspace_id)
     then
       targets[#targets + 1] = {
         backend = "cmux",
@@ -377,7 +358,7 @@ function M.revalidate(repo_root, target, callback)
           return
         end
       end
-      callback(nil, "cmux target is no longer active in this repository and workspace")
+      callback(nil, "cmux target is no longer active in Neovim's workspace")
     end)
   end)
 end
@@ -433,7 +414,7 @@ end
 ---@param callback fun(ok: boolean, err: string|nil)
 ---@param revalidate fun(target: table, callback: fun(target: table|nil, err: string|nil))|nil
 function M.send_queue(target, items, callback, revalidate)
-  local prompt = client.queue_prompt(items)
+  local prompt = client.queue_prompt(items, { target_cwd = target.cwd })
   if target.backend == "cmux_terminal" or #prompt > CMUX_PASTE_CHUNK_BYTES then
     send_pasted_prompt(target, prompt, callback, revalidate)
     return

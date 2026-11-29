@@ -57,6 +57,7 @@ function M.selection(selection)
   return {
     repo_root = selection.repo_root,
     path = relpath,
+    absolute_path = vim.fn.fnamemodify(selection.path, ":p"),
     start_line = selection.start_line,
     start_col = selection.start_col,
     end_line = selection.end_line,
@@ -75,7 +76,7 @@ end
 function M.project_selection(selection, project_root, filetype, selection_kind)
   project_root = project_root or vim.uv.cwd() or vim.fn.getcwd()
   project_root = vim.uv.fs_realpath(project_root) or project_root
-  local absolute_path = vim.uv.fs_realpath(selection.path) or vim.fn.fnamemodify(selection.path, ":p")
+  local absolute_path = vim.fn.fnamemodify(selection.path, ":p")
   local project_relative_path = M.relative_path(absolute_path, project_root)
   selection_kind = selection_kind or "selection"
   local is_file = selection_kind == "file"

@@ -200,6 +200,7 @@ local function test_captures_before_and_current_change_from_right_pane()
   assert(not err, err)
   assert_equal(selected.repo_root, "/work/app")
   assert_equal(selected.path, "lua/new_name.lua")
+  assert_equal(selected.absolute_path, "/work/app/lua/new_name.lua")
   assert_equal(selected.revision, HEAD_SHA)
   assert_equal(selected.comparison, nil)
   assert(selected.change.patch:find("%-%-%- before:lua/old_name.lua"))
@@ -209,6 +210,42 @@ local function test_captures_before_and_current_change_from_right_pane()
 end
 
 test_captures_before_and_current_change_from_right_pane()
+
+local function test_diffview_prefers_nvim_open_buffer_path_over_git_root_path()
+  local temp = vim.fn.tempname()
+  local real_dir = temp .. "/real-repo"
+  local link_dir = temp .. "/link-repo"
+  vim.fn.mkdir(real_dir .. "/lua", "p")
+  vim.fn.writefile({ "one", "new", "same" }, real_dir .. "/lua/example.lua")
+  assert(vim.uv.fs_symlink(real_dir, link_dir))
+  local open_path = vim.fn.fnamemodify(link_dir .. "/lua/example.lua", ":p")
+
+  local buf = vim.api.nvim_create_buf(false, false)
+  vim.api.nvim_buf_set_name(buf, open_path)
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, { "one", "new", "same" })
+  vim.bo[buf].filetype = "lua"
+
+  local base = commit_file("lua/example.lua", BASE_SHA, { "one", "old", "same" })
+  local target = commit_file("lua/example.lua", HEAD_SHA, {}, {
+    rev = { type = REV.LOCAL },
+    bufnr = buf,
+    absolute_path = real_dir .. "/lua/example.lua",
+  })
+  local view = comparison_view(base, target)
+  view.adapter.ctx.toplevel = real_dir
+
+  local selected, err = diffview.snapshot(view, 102, version_selection(2, 2, "new"), metadata())
+
+  vim.api.nvim_buf_delete(buf, { force = true })
+  vim.fn.delete(temp, "rf")
+  assert(not err, err)
+  assert_equal(selected.absolute_path, open_path)
+  assert_equal(selected.filetype, "lua")
+  local prompt = client.review_prompt(selected, "Check this diff.")
+  assert(prompt:find("File: " .. open_path .. ":2", 1, true))
+end
+
+test_diffview_prefers_nvim_open_buffer_path_over_git_root_path()
 
 local function test_rejects_left_side_comments()
   local base = commit_file("lua/example.lua", BASE_SHA, { "one", "old", "same" })
@@ -697,7 +734,27 @@ end
 
 test_merges_user_options_with_defaults()
 
-local function test_matches_agents_by_workspace_path()
+local function test_preserves_nvim_open_symlink_path_in_project_selection()
+  local temp = vim.fn.tempname()
+  local real_dir = temp .. "/real-repo"
+  local link_dir = temp .. "/link-repo"
+  vim.fn.mkdir(real_dir .. "/src", "p")
+  vim.fn.writefile({ "local x = 1", "return x" }, real_dir .. "/src/example.lua")
+  assert(vim.uv.fs_symlink(real_dir, link_dir))
+
+  local open_path = vim.fn.fnamemodify(link_dir .. "/src/example.lua", ":p")
+  local selected = capture_project_file(link_dir, open_path, { "local x = 1", "return x" })
+
+  vim.fn.delete(temp, "rf")
+  assert(selected, "expected symlinked project editor selection")
+  assert_equal(selected.absolute_path, open_path)
+  local prompt = client.review_prompt(selected, "Check this file.")
+  assert(prompt:find("File: " .. open_path, 1, true))
+end
+
+test_preserves_nvim_open_symlink_path_in_project_selection()
+
+local function test_matches_agents_in_same_workspace_regardless_of_repo()
   local agents = discovery.match_agents({
     result = {
       snapshot = {
@@ -717,12 +774,13 @@ local function test_matches_agents_by_workspace_path()
     },
   }, "/work/app", "w1")
 
-  assert_equal(#agents, 2)
+  assert_equal(#agents, 3)
   assert_equal(agents[1].pane_id, "w1:p1")
   assert_equal(agents[2].pane_id, "w1:p2")
+  assert_equal(agents[3].pane_id, "w1:p3")
 end
 
-test_matches_agents_by_workspace_path()
+test_matches_agents_in_same_workspace_regardless_of_repo()
 
 local function test_uses_snapshot_command_without_json_flag()
   assert_equal(table.concat(discovery.snapshot_command(), " "), "herdr api snapshot")
@@ -817,7 +875,7 @@ end
 
 test_discovers_fresh_herdr_agent_by_foreground_process()
 
-local function test_matches_herdr_app_agents_in_same_space_and_repository()
+local function test_matches_herdr_app_agents_in_same_space_regardless_of_repo()
   local matched = app.targets({
     {
       address = "t1",
@@ -854,16 +912,18 @@ local function test_matches_herdr_app_agents_in_same_space_and_repository()
     },
   }, "t2", "space-1", "/work/app")
 
-  assert_equal(#matched, 1)
+  assert_equal(#matched, 2)
   assert_equal(matched[1].backend, "herdr_app")
   assert_equal(matched[1].id, "t1")
   assert_equal(matched[1].agent, "cursor")
   assert_equal(matched[1].space_id, "space-1")
   assert_equal(matched[1].terminal_created_ms, 10)
   assert_equal(matched[1].foreground_pid, 101)
+  assert_equal(matched[2].id, "t4")
+  assert_equal(matched[2].agent, "claude")
 end
 
-test_matches_herdr_app_agents_in_same_space_and_repository()
+test_matches_herdr_app_agents_in_same_space_regardless_of_repo()
 
 local function test_workspace_wide_screenshot_scope_accepts_agent_in_another_project()
   local matched = app.targets({
@@ -1200,6 +1260,16 @@ local function test_discovers_supported_active_cmux_sessions()
         workspace_id = "workspace-current",
       },
       {
+        agent = "codex",
+        agent_display_name = "Codex",
+        agent_lifecycle = "idle",
+        active_for_surface = true,
+        cwd = "/work/app",
+        session_id = "session-other-workspace",
+        surface_id = "surface-other-workspace",
+        workspace_id = "workspace-other",
+      },
+      {
         agent = "cursor",
         agent_display_name = "Cursor",
         agent_lifecycle = "running",
@@ -1216,14 +1286,16 @@ local function test_discovers_supported_active_cmux_sessions()
         workspace_id = "workspace-current",
       },
     },
-  }, "Current workspace", nil, "/work/app")
+  }, "Current workspace", "workspace-current", "/work/app")
 
-  assert_equal(#targets, 1)
+  assert_equal(#targets, 2)
   assert_equal(targets[1].backend, "cmux")
   assert_equal(targets[1].id, "surface-claude")
   assert_equal(targets[1].agent, "Claude Code")
   assert_equal(targets[1].status, "idle")
   assert_equal(targets[1].workspace, "Current workspace")
+  assert_equal(targets[2].id, "surface-other-repo")
+  assert_equal(targets[2].agent, "Codex")
 end
 
 test_discovers_supported_active_cmux_sessions()
@@ -1386,12 +1458,16 @@ local function test_finds_only_sibling_terminals_in_callers_cmux_workspace()
   local workspace = cmux.workspace(tree)
   local terminal_targets = cmux.terminal_targets(tree, workspace, processes, "/work/app")
 
-  assert_equal(#terminal_targets, 1)
+  assert_equal(#terminal_targets, 2)
   assert_equal(terminal_targets[1].backend, "cmux_terminal")
   assert_equal(terminal_targets[1].id, "surface:agent")
   assert_equal(terminal_targets[1].agent, "Cursor")
   assert_equal(terminal_targets[1].workspace, "Review workspace")
   assert_equal(terminal_targets[1].process_id, 42)
+  assert_equal(terminal_targets[2].backend, "cmux_terminal")
+  assert_equal(terminal_targets[2].id, "surface:other-repo")
+  assert_equal(terminal_targets[2].agent, "Codex")
+  assert_equal(terminal_targets[2].process_id, 43)
 end
 
 test_finds_only_sibling_terminals_in_callers_cmux_workspace()
@@ -1692,7 +1768,7 @@ end
 
 test_rejects_replaced_agent_on_same_cmux_surface()
 
-local function test_rejects_cmux_agent_that_left_repository()
+local function test_accepts_cmux_agent_in_another_repo_within_same_workspace()
   local original_system = vim.system
   vim.system = function(command, _, callback)
     if command[2] == "tree" then
@@ -1750,13 +1826,77 @@ local function test_rejects_cmux_agent_that_left_repository()
   end)
 
   vim.system = original_system
-  assert_equal(current_target, nil)
-  assert_equal(revalidation_error, "cmux target is no longer active in this repository and workspace")
+  assert_equal(revalidation_error, nil)
+  assert_equal(current_target.id, "surface-claude")
 end
 
-test_rejects_cmux_agent_that_left_repository()
+test_accepts_cmux_agent_in_another_repo_within_same_workspace()
 
-local function test_rejects_herdr_target_that_left_repo_or_workspace()
+local function test_rejects_inactive_cmux_agent_in_workspace()
+  local original_system = vim.system
+  vim.system = function(command, _, callback)
+    if command[2] == "tree" then
+      callback({
+        code = 0,
+        stdout = vim.json.encode({
+          caller = {
+            workspace_id = "workspace-current",
+            workspace_ref = "workspace:7",
+            surface_ref = "surface:caller",
+          },
+          windows = {
+            {
+              workspaces = {
+                { id = "workspace-current", title = "Review workspace" },
+              },
+            },
+          },
+        }),
+        stderr = "",
+      })
+    else
+      callback({
+        code = 0,
+        stdout = vim.json.encode({
+          sessions = {
+            {
+              agent = "claude",
+              agent_display_name = "Claude Code",
+              agent_lifecycle = "idle",
+              active_for_surface = false,
+              cwd = "/work/app",
+              session_id = "session-claude",
+              surface_id = "surface-claude",
+              workspace_id = "workspace-current",
+            },
+          },
+        }),
+        stderr = "",
+      })
+    end
+  end
+
+  local current_target, revalidation_error
+  cmux.revalidate("/work/app", {
+    backend = "cmux",
+    id = "surface-claude",
+    session_id = "session-claude",
+    workspace_id = "workspace-current",
+  }, function(target, err)
+    current_target, revalidation_error = target, err
+  end)
+  vim.wait(100, function()
+    return current_target ~= nil or revalidation_error ~= nil
+  end)
+
+  vim.system = original_system
+  assert_equal(current_target, nil)
+  assert_equal(revalidation_error, "cmux target is no longer active in Neovim's workspace")
+end
+
+test_rejects_inactive_cmux_agent_in_workspace()
+
+local function test_rejects_herdr_target_that_left_workspace()
   local original_discover = discovery.for_repo
   local original_herdr_env = vim.env.HERDR_ENV
   local original_herdr_workspace = vim.env.HERDR_WORKSPACE_ID
@@ -1782,10 +1922,10 @@ local function test_rejects_herdr_target_that_left_repo_or_workspace()
   vim.env.HERDR_ENV = original_herdr_env
   vim.env.HERDR_WORKSPACE_ID = original_herdr_workspace
   assert_equal(current_target, nil)
-  assert_equal(revalidation_error, "Herdr target is no longer in this repository and workspace")
+  assert_equal(revalidation_error, "Herdr target is no longer in Neovim's workspace")
 end
 
-test_rejects_herdr_target_that_left_repo_or_workspace()
+test_rejects_herdr_target_that_left_workspace()
 
 local function test_rejects_replaced_fresh_herdr_agent_process()
   local original_system = vim.system
@@ -2025,7 +2165,9 @@ test_cmux_revalidation_itself_fails_after_host_change()
 
 local function test_builds_direct_review_prompt()
   local prompt = client.review_prompt({
+    repo_root = "/work/app",
     path = "lua/example.lua",
+    absolute_path = "/work/app/lua/example.lua",
     start_line = 12,
     end_line = 13,
     text = "first()\nsecond()",
@@ -2037,7 +2179,7 @@ local function test_builds_direct_review_prompt()
     prompt,
     table.concat({
       "Review comment from Neovim",
-      "Repository location: lua/example.lua:12-13",
+      "File: /work/app/lua/example.lua:12-13",
       "Branch: feature/review",
       "Revision: abc123",
       "",
@@ -2074,7 +2216,7 @@ local function test_builds_ai_friendly_project_editor_prompt()
     prompt,
     table.concat({
       "Code context from Neovim",
-      "File: apps/video/src/example.lua:12-14",
+      "File: /work/project/apps/video/src/example.lua:12-14",
       "",
       "Selected code:",
       "````lua",
@@ -2134,7 +2276,7 @@ local function test_builds_file_only_project_editor_prompt_without_code()
     prompt,
     table.concat({
       "Code context from Neovim",
-      "File: apps/video/src/example.lua",
+      "File: /work/project/apps/video/src/example.lua",
       "",
       "Comment:",
       "Review this file.",
@@ -2144,6 +2286,89 @@ local function test_builds_file_only_project_editor_prompt_without_code()
 end
 
 test_builds_file_only_project_editor_prompt_without_code()
+
+local function test_relativizes_file_path_against_target_agent_cwd()
+  local selection = {
+    context_kind = "project",
+    selection_kind = "selection",
+    repo_root = "/work/project",
+    project_root = "/work/project",
+    path = "apps/video/src/example.lua",
+    project_relative_path = "apps/video/src/example.lua",
+    absolute_path = "/work/project/apps/video/src/example.lua",
+    filetype = "lua",
+    start_line = 12,
+    end_line = 14,
+    text = "return 1",
+  }
+
+  local same_repo = client.review_prompt(selection, "Same repo.", { target_cwd = "/work/project/apps/video" })
+  assert(same_repo:find("File: src/example.lua:12-14", 1, true))
+
+  local parent_workspace = client.review_prompt(selection, "Parent workspace.", { target_cwd = "/work/project" })
+  assert(parent_workspace:find("File: apps/video/src/example.lua:12-14", 1, true))
+
+  local other_repo = client.review_prompt(selection, "Other repo.", { target_cwd = "/work/other" })
+  assert(other_repo:find("File: /work/project/apps/video/src/example.lua:12-14", 1, true))
+
+  local root_cwd = client.review_prompt(selection, "Root cwd.", { target_cwd = "/" })
+  assert(root_cwd:find("File: /work/project/apps/video/src/example.lua:12-14", 1, true))
+end
+
+test_relativizes_file_path_against_target_agent_cwd()
+
+local function test_backends_pass_target_cwd_when_formatting_prompts()
+  local original_system = vim.system
+  local prompts = {}
+  vim.system = function(command, options, callback)
+    if command[1] == "hc" then
+      prompts.herdr_app = command[5]
+      callback({ code = 0, stdout = vim.json.encode({ status = "sent" }), stderr = "" })
+    elseif command[1] == "cmux" then
+      prompts.cmux = options.stdin
+      callback({ code = 0, stdout = vim.json.encode({ recipient_has_agent = true }), stderr = "" })
+    else
+      prompts.herdr = command[5]
+      callback({ code = 0, stdout = "", stderr = "" })
+    end
+  end
+
+  local items = {
+    {
+      selection = {
+        context_kind = "project",
+        selection_kind = "file",
+        repo_root = "/work",
+        project_root = "/work",
+        path = "app/init.lua",
+        absolute_path = "/work/app/init.lua",
+      },
+      comment = "Check this.",
+    },
+  }
+
+  local done = 0
+  app.send_queue({ id = "t7", cwd = "/work/app" }, items, function()
+    done = done + 1
+  end)
+  cmux.send_queue({ id = "surface-claude", cwd = "/work/app" }, items, function()
+    done = done + 1
+  end)
+  client.send_queue({ agent_id = "agent-1", foreground_cwd = "/work/other" }, items, function()
+    done = done + 1
+  end)
+  vim.wait(200, function()
+    return done == 3
+  end)
+
+  vim.system = original_system
+  assert_equal(done, 3)
+  assert(prompts.herdr_app:find("File: init.lua\n", 1, true))
+  assert(prompts.cmux:find("File: init.lua\n", 1, true))
+  assert(prompts.herdr:find("File: /work/app/init.lua\n", 1, true))
+end
+
+test_backends_pass_target_cwd_when_formatting_prompts()
 
 local function test_builds_device_screenshot_prompt()
   local prompt = client.review_prompt({
@@ -2197,7 +2422,8 @@ end
 local function test_builds_before_and_current_review_prompt()
   local prompt = client.review_prompt(changed_review("lua/example.lua", "old()", "new()"), "Keep the old behavior.")
 
-  assert(prompt:find("Repository location: lua/example.lua:12", 1, true))
+  assert(prompt:find("File: /work/app/lua/example.lua:12", 1, true))
+  assert(not prompt:find("Repository location:", 1, true))
   assert(prompt:find("Revision: " .. HEAD_SHA, 1, true))
   assert(prompt:find("Selected current code:", 1, true))
   assert(prompt:find("Relevant before/current change:", 1, true))
@@ -2913,10 +3139,10 @@ local function test_builds_one_prompt_from_queued_comments()
 
   assert(prompt:find("Queued review comments from Neovim %(2%)"))
   assert(prompt:find("Review 1"))
-  assert(prompt:find("Repository location: lua/example.lua:12%-13"))
+  assert(prompt:find("File: /work/app/lua/example.lua:12%-13"))
   assert(prompt:find("Guard this value%."))
   assert(prompt:find("Review 2"))
-  assert(prompt:find("Repository location: lua/example.lua:20"))
+  assert(prompt:find("File: /work/app/lua/example.lua:20"))
   assert(prompt:find("Name this%."))
 end
 
