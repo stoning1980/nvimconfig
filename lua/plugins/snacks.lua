@@ -1,9 +1,21 @@
 return {
   "folke/snacks.nvim",
-  -- Scope `<leader>fr` (Recent) to the current project's root (git repo dir,
-  -- via LazyVim's root detection) instead of the whole oldfiles history.
-  -- `<leader>fR` stays cwd-scoped; use `<leader>fL` for the full history.
+  -- Scope `<leader>/` and `<leader><space>` to Neovim's working directory
+  -- (open folder) so multi-repo workspaces stay searchable after opening a file
+  -- inside a nested Git repo. Scope `<leader>fr` (Recent) to the current
+  -- project's root instead of the whole oldfiles history. `<leader>fR` stays
+  -- cwd-scoped; use `<leader>fL` for the full history.
   keys = {
+    {
+      "<leader>/",
+      LazyVim.pick("grep", { root = false }),
+      desc = "Grep (cwd)",
+    },
+    {
+      "<leader><space>",
+      LazyVim.pick("files", { root = false }),
+      desc = "Find Files (cwd)",
+    },
     {
       "<leader>fr",
       function()
