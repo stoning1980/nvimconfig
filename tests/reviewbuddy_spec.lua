@@ -972,6 +972,162 @@ end
 
 test_matches_unreported_cursor_in_herdr_app_space()
 
+local function test_matches_unreported_ttadk_agents_in_herdr_app_space()
+  local terminals = vim.json.decode(vim.json.encode({
+    {
+      address = "t19",
+      agent = "bash",
+      created_ms = 10,
+      cwd = "/work/other",
+      foreground = {
+        argv = {
+          "node",
+          "/Users/test/.nvm/versions/node/v22.22.1/bin/ttadk",
+          "code",
+          "-t",
+          "claude",
+          "-a",
+          "--dangerously-skip-permissions",
+        },
+        cwd = "/work/app",
+        name = "node",
+        pid = 27148,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      reported = false,
+      state = "live",
+      status = vim.NIL,
+    },
+    {
+      address = "t20",
+      agent = "bash",
+      created_ms = 20,
+      foreground = {
+        argv = {
+          "node",
+          "/Users/test/.nvm/versions/node/v22.22.1/bin/ttadk",
+          "code",
+          "--tool=codex",
+          "-a",
+          "-t claude",
+          "--mode",
+          "ttadk-only",
+        },
+        cwd = "/work/app",
+        name = "node",
+        pid = 27149,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      reported = false,
+      state = "live",
+      status = vim.NIL,
+    },
+    {
+      address = "t21",
+      agent = "bash",
+      created_ms = 30,
+      foreground = {
+        argv = { "ttadk", "code", "-t=cursor-cli" },
+        cwd = "/work/app",
+        name = "ttadk",
+        pid = 27150,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      reported = false,
+      state = "live",
+      status = vim.NIL,
+    },
+  }))
+
+  local matched = app.targets(terminals, "t1h", "space-1", "/work/app")
+
+  assert_equal(#matched, 3)
+  assert_equal(matched[1].id, "t19")
+  assert_equal(matched[1].agent, "Claude Code")
+  assert_equal(matched[1].status, "paste + submit")
+  assert_equal(matched[1].cwd, "/work/app")
+  assert_equal(matched[2].id, "t20")
+  assert_equal(matched[2].agent, "Codex")
+  assert_equal(matched[3].id, "t21")
+  assert_equal(matched[3].agent, "Cursor Agent")
+end
+
+test_matches_unreported_ttadk_agents_in_herdr_app_space()
+
+local function test_excludes_non_agent_ttadk_commands_in_herdr_app_space()
+  local terminals = vim.json.decode(vim.json.encode({
+    {
+      address = "t30",
+      agent = "bash",
+      foreground = {
+        argv = { "node", "/usr/local/bin/ttadk", "code", "-t", "cursor" },
+        cwd = "/work/app",
+        name = "node",
+        pid = 301,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      state = "live",
+      status = vim.NIL,
+    },
+    {
+      address = "t31",
+      agent = "bash",
+      foreground = {
+        argv = { "node", "/usr/local/bin/ttadk", "code", "-t", "claude", "--help" },
+        cwd = "/work/app",
+        name = "node",
+        pid = 302,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      state = "live",
+      status = vim.NIL,
+    },
+    {
+      address = "t32",
+      agent = "bash",
+      foreground = {
+        argv = { "node", "/usr/local/bin/ttadk", "code", "-t", "claude", "--wrapper" },
+        cwd = "/work/app",
+        name = "node",
+        pid = 303,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      state = "live",
+      status = vim.NIL,
+    },
+    {
+      address = "t33",
+      agent = "bash",
+      foreground = {
+        argv = { "node", "/usr/local/bin/ttadk", "doctor" },
+        cwd = "/work/app",
+        name = "node",
+        pid = 304,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      state = "live",
+      status = vim.NIL,
+    },
+    {
+      address = "t34",
+      agent = "bash",
+      foreground = {
+        argv = { "node", "/usr/local/bin/other-cli", "code", "-t", "claude" },
+        cwd = "/work/app",
+        name = "node",
+        pid = 305,
+      },
+      labels = { ["herdr.space"] = "space-1" },
+      state = "live",
+      status = vim.NIL,
+    },
+  }))
+
+  assert_equal(#app.targets(terminals, "t1h", "space-1", "/work/app"), 0)
+end
+
+test_excludes_non_agent_ttadk_commands_in_herdr_app_space()
+
 local function test_excludes_unreported_shell_with_json_null_status()
   local terminal = vim.json.decode(vim.json.encode({
     address = "t5",

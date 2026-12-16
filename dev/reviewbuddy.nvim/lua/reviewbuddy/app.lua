@@ -26,6 +26,61 @@ local function run_json(command, callback)
   end)
 end
 
+local ttadk_agents = {
+  claude = "Claude Code",
+  codex = "Codex",
+  ["cursor-cli"] = "Cursor Agent",
+  kiro = "Kiro",
+  ["kiro-cli"] = "Kiro",
+}
+
+---@param value string|nil
+---@param binary string
+---@return boolean
+local function is_command(value, binary)
+  return value == binary or (value ~= nil and value:sub(-(#binary + 1)) == "/" .. binary)
+end
+
+---@param argv string[]
+---@return string|nil
+local function ttadk_agent(argv)
+  local code_index
+  if is_command(argv[1], "ttadk") then
+    code_index = 2
+  elseif is_command(argv[1], "node") and is_command(argv[2], "ttadk") then
+    code_index = 3
+  else
+    return nil
+  end
+  if argv[code_index] ~= "code" then
+    return nil
+  end
+  local tool
+  local index = code_index + 1
+  while index <= #argv do
+    local arg = argv[index]
+    if arg == "--" then
+      break
+    elseif arg == "-h" or arg == "--help" or arg == "--wrapper" or arg == "-g" or arg == "--global" then
+      return nil
+    elseif arg == "-a" or arg == "--args" then
+      index = index + 2
+    elseif arg == "-t" or arg == "--tool" then
+      tool = argv[index + 1]
+      index = index + 2
+    elseif vim.startswith(arg, "--tool=") then
+      tool = arg:sub(8)
+      index = index + 1
+    elseif vim.startswith(arg, "-t=") then
+      tool = arg:sub(4)
+      index = index + 1
+    else
+      index = index + 1
+    end
+  end
+  return tool and ttadk_agents[tool] or nil
+end
+
 ---@param terminal table
 ---@return string|nil
 local function foreground_agent(terminal)
@@ -48,6 +103,7 @@ local function foreground_agent(terminal)
   if name == "kiro-cli" or command:match("/kiro%-cli\n") or command:match("/kiro%-cli$") then
     return "Kiro"
   end
+  return ttadk_agent(argv)
 end
 
 ---@param terminals table[]
