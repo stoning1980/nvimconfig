@@ -124,13 +124,21 @@ local function changed_review_prompt(selection, comment, opts)
   local text = selection.text or ""
   local fence = markdown_fence(text)
   local language = fence_language(selection)
+  local side = change.side or "current"
+  local file_header = "File: " .. location(selection, opts)
+  if change.deleted then
+    file_header = file_header .. " (deleted; before-side lines)"
+  elseif side == "before" then
+    file_header = file_header .. " (before-side lines)"
+  end
+  local code_header = side == "before" and "Selected before code:" or "Selected current code:"
   local parts = {
     "Review comment from Neovim",
-    "File: " .. location(selection, opts),
+    file_header,
     "Branch: " .. (selection.branch or "unknown"),
     "Revision: " .. (selection.revision or "unknown"),
     "",
-    "Selected current code:",
+    code_header,
     fence .. language,
     text,
     fence,
@@ -145,7 +153,9 @@ local function changed_review_prompt(selection, comment, opts)
       patch_fence,
     })
   else
-    parts[#parts + 1] = change.note or "No changed hunk overlaps the selected current lines."
+    local fallback_note = side == "before" and "No changed hunk overlaps the selected before lines."
+      or "No changed hunk overlaps the selected current lines."
+    parts[#parts + 1] = change.note or fallback_note
   end
   vim.list_extend(parts, {
     "",

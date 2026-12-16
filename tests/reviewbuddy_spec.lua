@@ -247,15 +247,111 @@ end
 
 test_diffview_prefers_nvim_open_buffer_path_over_git_root_path()
 
-local function test_rejects_left_side_comments()
-  local base = commit_file("lua/example.lua", BASE_SHA, { "one", "old", "same" })
-  local target = commit_file("lua/example.lua", HEAD_SHA, { "one", "new", "same" })
-  local _, err = diffview.snapshot(comparison_view(base, target), 101, version_selection(2, 2, "old"), metadata())
+local function test_captures_before_and_current_change_from_left_pane()
+  local base = commit_file("lua/old_name.lua", BASE_SHA, { "one", "old", "same" })
+  local target = commit_file("lua/new_name.lua", HEAD_SHA, { "one", "new", "same" })
+  local selected, err =
+    diffview.snapshot(comparison_view(base, target), 101, version_selection(2, 2, "old"), metadata())
 
-  assert_equal(err, "Review comments must be made from the right/current Diffview pane")
+  assert(not err, err)
+  assert_equal(selected.repo_root, "/work/app")
+  assert_equal(selected.path, "lua/old_name.lua")
+  assert_equal(selected.absolute_path, "/work/app/lua/old_name.lua")
+  assert_equal(selected.change.side, "before")
+  assert_equal(selected.change.deleted, nil)
+  assert(selected.change.patch:find("%-%-%- before:lua/old_name.lua"))
+  assert(selected.change.patch:find("%+%+%+ current:lua/new_name.lua"))
+  assert(selected.change.patch:find("%-old"))
+  assert(selected.change.patch:find("%+new"))
+  local prompt = client.review_prompt(selected, "Why was this removed?")
+  assert(prompt:find("File: /work/app/lua/old_name.lua:2 (before-side lines)", 1, true))
+  assert(prompt:find("Selected before code:", 1, true))
 end
 
-test_rejects_left_side_comments()
+test_captures_before_and_current_change_from_left_pane()
+
+local function test_keeps_only_hunks_overlapping_left_pane_selection()
+  local base_lines = { "start", "removed-1", "removed-2", "removed-3", "removed-4", "removed-5" }
+  local target_lines = { "start" }
+  for index = 1, 10 do
+    base_lines[#base_lines + 1] = "gap-" .. index
+    target_lines[#target_lines + 1] = "gap-" .. index
+  end
+  base_lines[#base_lines + 1] = "old-two"
+  target_lines[#target_lines + 1] = "new-two"
+
+  -- "old-two" is at line 17 in base, whereas "new-two" is at line 12 in target.
+  local selected, err = diffview.snapshot(
+    comparison_view(
+      commit_file("lua/example.lua", BASE_SHA, base_lines),
+      commit_file("lua/example.lua", HEAD_SHA, target_lines)
+    ),
+    101,
+    version_selection(17, 17, "old-two"),
+    metadata()
+  )
+
+  assert(not err, err)
+  assert(selected.change.patch:find("old%-two"))
+  assert(selected.change.patch:find("new%-two"))
+  assert(not selected.change.patch:find("removed%-1"))
+end
+
+test_keeps_only_hunks_overlapping_left_pane_selection()
+
+local function test_captures_deleted_file_from_left_pane()
+  local base = commit_file("lua/deleted.lua", BASE_SHA, { "one", "two" })
+  local target = commit_file("lua/deleted.lua", HEAD_SHA, {}, { nulled = true, binary = true })
+  local view = comparison_view(base, target)
+  view.cur_layout.windows[2].is_file_open = function()
+    return false
+  end
+  view.cur_layout.windows[2].is_nulled = function()
+    return true
+  end
+
+  local selected, err = diffview.snapshot(view, 101, version_selection(2, 2, "two"), metadata())
+
+  assert(not err, err)
+  assert_equal(selected.path, "lua/deleted.lua")
+  assert_equal(selected.change.side, "before")
+  assert_equal(selected.change.deleted, true)
+  assert(selected.change.patch:find("%-%-%- before:lua/deleted.lua"))
+  assert(selected.change.patch:find("%+%+%+ /dev/null"))
+  assert(selected.change.patch:find("%-two"))
+  local prompt = client.review_prompt(selected, "Keep this helper?")
+  assert(prompt:find("File: /work/app/lua/deleted.lua:2 (deleted; before-side lines)", 1, true))
+  assert(prompt:find("Selected before code:", 1, true))
+end
+
+test_captures_deleted_file_from_left_pane()
+
+local function test_rejects_null_left_pane_for_added_file()
+  local base = commit_file("lua/new.lua", BASE_SHA, {}, { nulled = true, binary = true })
+  local target = commit_file("lua/new.lua", HEAD_SHA, { "added" })
+  local view = comparison_view(base, target)
+  view.cur_layout.windows[1].is_file_open = function()
+    return false
+  end
+  view.cur_layout.windows[1].is_nulled = function()
+    return true
+  end
+
+  local _, err = diffview.snapshot(view, 101, version_selection(1, 1, ""), metadata())
+  assert_equal(err, "the selected Diffview side has no file content")
+end
+
+test_rejects_null_left_pane_for_added_file()
+
+local function test_rejects_left_pane_when_right_side_is_historical()
+  local base = commit_file("lua/example.lua", BASE_SHA, { "one", "old", "same" })
+  local target = commit_file("lua/example.lua", TARGET_SHA, { "one", "historical", "same" })
+  local _, err = diffview.snapshot(comparison_view(base, target), 101, version_selection(2, 2, "old"), metadata())
+
+  assert_equal(err, "right Diffview pane is not the checked-out HEAD or working tree")
+end
+
+test_rejects_left_pane_when_right_side_is_historical()
 
 local function test_rejects_historical_right_side()
   local base = commit_file("lua/example.lua", BASE_SHA, { "one", "old", "same" })
@@ -488,6 +584,64 @@ local function test_captures_nowrite_diffview_buffer_before_file_guard()
 end
 
 test_captures_nowrite_diffview_buffer_before_file_guard()
+
+local function test_captures_deleted_worktree_file_from_left_pane_through_reviewbuddy_capture()
+  local original_buf = vim.api.nvim_get_current_buf()
+  local current_win = vim.api.nvim_get_current_win()
+  local base = commit_file("lua/deleted.lua", BASE_SHA, { "one", "old", "same" })
+  local target = commit_file("lua/deleted.lua", TARGET_SHA, {}, {
+    rev = { type = REV.LOCAL },
+    nulled = true,
+    absolute_path = vim.fn.tempname(),
+  })
+  vim.bo[base.bufnr].buftype = "nowrite"
+  vim.api.nvim_win_set_buf(current_win, base.bufnr)
+  vim.api.nvim_win_set_cursor(current_win, { 2, 0 })
+
+  local old_lib = package.loaded["diffview.lib"]
+  package.loaded["diffview.lib"] = {
+    get_current_view = function()
+      return {
+        adapter = { ctx = { toplevel = root } },
+        cur_layout = {
+          windows = {
+            {
+              id = current_win,
+              file = base,
+              is_file_open = function()
+                return true
+              end,
+            },
+            {
+              id = 987654,
+              file = target,
+              is_file_open = function()
+                return false
+              end,
+              is_nulled = function()
+                return true
+              end,
+            },
+          },
+        },
+      }
+    end,
+  }
+
+  local selected = reviewbuddy.capture(false)
+
+  package.loaded["diffview.lib"] = old_lib
+  vim.api.nvim_win_set_buf(current_win, original_buf)
+
+  assert(selected, "expected Diffview selection for deleted worktree file")
+  assert_equal(selected.path, "lua/deleted.lua")
+  assert_equal(selected.text, "old")
+  assert_equal(selected.change.side, "before")
+  assert_equal(selected.change.deleted, true)
+  assert(selected.change.patch:find("%-old"))
+end
+
+test_captures_deleted_worktree_file_from_left_pane_through_reviewbuddy_capture()
 
 local function test_rejects_diffview_buffer_that_differs_from_checked_out_file()
   local original_buf = vim.api.nvim_get_current_buf()

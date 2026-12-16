@@ -101,18 +101,20 @@ before/current patch. Herdr receives the batch through `herdr agent prompt`;
 cmux either uses the selected agent's hook-backed message channel or pastes and
 submits it in the selected terminal. Herdr app receives it through `hc send`.
 
-In a two-way Diffview, F8 works only from the right pane when that pane is the
-checked-out HEAD commit or working-tree file. A working-tree pane must still
-match the file on disk; a committed HEAD pane remains reviewable when newer
-local edits make the worktree differ. The queued comment uses the current
-repository path and selected code. When the left side differs, the prompt also
-includes only the before/current patch hunks overlapping the selection, with
-three context lines.
+In a two-way Diffview, F8 works from either the left (before) or right (current)
+pane when the right pane represents the checked-out HEAD commit or working-tree
+file. A non-null working-tree pane must still match the file on disk; a
+committed HEAD pane remains reviewable when newer local edits make the worktree
+differ. The queued comment uses the selected pane's repository path, line range,
+and code (marking left-pane selections as before-side lines, and deleted files
+explicitly). When the two sides differ, the prompt also includes only the
+before/current patch hunks overlapping the selection, with three context lines.
 
-The left pane, historical right panes, index panes, the file panel, binary
-files, a null right side, and conflict layouts are rejected with a warning.
-An added file is supported when its current content is on the right and the
-left null side is represented as an empty file in the patch.
+Historical right panes, index panes, the file panel, binary files, selecting a
+null side (such as the empty left side of an added file or empty right side of a
+deleted file), and conflict layouts are rejected with a warning. Added files
+(null left side) and deleted files (null right side) are supported from their
+non-null pane.
 
 ## Architecture
 

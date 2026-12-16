@@ -117,7 +117,7 @@ function M.capture(visual)
       return nil
     end
     local target_file = view.cur_layout.windows[2].file
-    if diffview.is_worktree(target_file) and not diffview.matches_worktree(target_file) then
+    if not target_file.nulled and diffview.is_worktree(target_file) and not diffview.matches_worktree(target_file) then
       notify("right Diffview pane does not match the checked-out file", vim.log.levels.WARN)
       return nil
     end
