@@ -5,11 +5,10 @@ local ios = require("adbhelper.ios")
 local adb = require("adbhelper")
 
 local function eq(actual, expected, message)
-  assert(vim.deep_equal(actual, expected), ("%s\nexpected: %s\nactual:   %s"):format(
-    message,
-    vim.inspect(expected),
-    vim.inspect(actual)
-  ))
+  assert(
+    vim.deep_equal(actual, expected),
+    ("%s\nexpected: %s\nactual:   %s"):format(message, vim.inspect(expected), vim.inspect(actual))
+  )
 end
 
 local devices_json = vim.json.encode({
@@ -120,7 +119,11 @@ eq(
   "Device Hub failed on stdout",
   "command failures should use stdout when stderr is empty"
 )
-eq(ios.command_error({ stderr = "  ", stdout = "" }), "Device Hub command failed", "empty command output should fall back")
+eq(
+  ios.command_error({ stderr = "  ", stdout = "" }),
+  "Device Hub command failed",
+  "empty command output should fall back"
+)
 
 local menu_items = adb.menu_items("Proxy on · current", "Proxy off")
 local menu_labels = vim.tbl_map(function(item)
@@ -133,6 +136,7 @@ eq(menu_labels, {
   "Android - Clear TikTok family app",
   "Android - Proxy on · current",
   "Android - Proxy off",
+  "Android - Clear focused text field",
   "iOS - Launch app",
   "iOS - Relaunch app",
   "iOS - Uninstall app",

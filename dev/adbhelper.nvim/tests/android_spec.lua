@@ -88,6 +88,61 @@ test("force-stop prefers the focused TikTok-family app", function()
   }, "force-stop should target the selected package")
 end)
 
+test("clear focused text sends select-all and delete only to the chosen device", function()
+  local adb = require("adbhelper")
+  local proxy = require("adbhelper.proxy")
+  local original_read, original_select = proxy.read, ui.select
+  local original_devices, original_picker = device.get_devices, vim.ui.select
+  local original_system, original_notify = vim.system, vim.notify
+  local commands = {}
+  local choice
+  proxy.read = function(callback)
+    callback({})
+  end
+  ui.select = function(items, _, callback)
+    for _, item in ipairs(items) do
+      if item.text == "Android - Clear focused text field" then
+        return callback(item)
+      end
+    end
+    error("Missing clear text menu item")
+  end
+  device.get_devices = function(callback)
+    callback({ "SERIAL-1", "SERIAL-2" })
+  end
+  vim.ui.select = function(devices, _, callback)
+    callback(devices[choice])
+  end
+  vim.system = function(argv)
+    commands[#commands + 1] = argv
+    return {}
+  end
+  vim.notify = function() end
+
+  local ok, err = xpcall(function()
+    adb.action_menu()
+    eq(commands, {}, "canceling device selection should send no keys")
+    choice = 2
+    adb.action_menu()
+    eq(commands, {
+      {
+        "adb",
+        "-s",
+        "SERIAL-2",
+        "shell",
+        "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A && input keyevent KEYCODE_DEL",
+      },
+    }, "clear text should mirror droidtextclear without resolving an app")
+  end, debug.traceback)
+
+  proxy.read, ui.select = original_read, original_select
+  device.get_devices, vim.ui.select = original_devices, original_picker
+  vim.system, vim.notify = original_system, original_notify
+  if not ok then
+    error(err)
+  end
+end)
+
 local capture_ok, capture = pcall(require, "adbhelper.capture")
 assert(capture_ok, "adbhelper.capture must provide screenshot and recording workflows")
 

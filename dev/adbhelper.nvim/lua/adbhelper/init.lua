@@ -264,6 +264,7 @@ function M.menu_items(on_label, off_label)
     { text = "Android - Clear TikTok family app", action = "clear" },
     { text = "Android - " .. on_label, action = "proxy_on" },
     { text = "Android - " .. off_label, action = "proxy_off" },
+    { text = "Android - Clear focused text field", action = "clear_text" },
     { text = "iOS - Launch app", action = "ios_launch" },
     { text = "iOS - Relaunch app", action = "ios_relaunch" },
     { text = "iOS - Uninstall app", action = "ios_uninstall" },
@@ -289,6 +290,8 @@ function M.action_menu()
         proxy.on()
       elseif item.action == "proxy_off" then
         proxy.off()
+      elseif item.action == "clear_text" then
+        actions.clear_text()
       elseif item.action:match("^ios_") then
         ios.run(item.action:sub(5))
       else

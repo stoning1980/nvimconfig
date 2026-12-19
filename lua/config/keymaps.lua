@@ -26,7 +26,7 @@
 -- │ F11     : n → copy repo-rel path | v → repo-rel path + line range    │
 -- │ S-F11   : n/v/i → copy-path menu (abs / rel / name / ~)              │
 -- │ F12     : n → next WORD, else first | v → send, stays (adb)          │
--- │ S-F12   : n → Android + iOS Simulator app action menu                │
+-- │ S-F12   : n → Android (incl. clear focused field) + iOS Sim menu     │
 -- │ F18     : n → focused Android A/B debug menu (Herdr separates S-F6) │
 -- │ F19     : n → save Android screenshot and copy PNG                   │
 -- │ Note: terminals emit S-Fn as F(n+12): S-F1=F13, S-F12=F24, etc.      │

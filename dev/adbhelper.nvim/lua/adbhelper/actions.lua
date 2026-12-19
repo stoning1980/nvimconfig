@@ -23,6 +23,20 @@ local function run(cmd, on_done)
   end)
 end
 
+--- Clear the focused field in any Android app. Mirrors `droidtextclear`.
+function M.clear_text()
+  device.pick_device(function(serial)
+    notify("Clearing focused text field on " .. serial .. " ...")
+    run({
+      "adb",
+      "-s",
+      serial,
+      "shell",
+      "input keycombination KEYCODE_CTRL_LEFT KEYCODE_A && input keyevent KEYCODE_DEL",
+    })
+  end)
+end
+
 local handlers = {}
 
 --- Launch the A/B (assistant) debug screen for the app. Mirrors `droidab`.
